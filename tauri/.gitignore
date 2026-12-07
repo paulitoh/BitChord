@@ -1,0 +1,9 @@
+# Dependencias y artefactos de compilación (no van al repo).
+node_modules/
+src-tauri/target/
+# El puente JS (bridge-init.js) lo genera scripts/build-bridge.mjs
+# antes de cada compilación (beforeBuildCommand en tauri.conf.json).
+src-tauri/scripts/bridge-init.js
+# Los iconos son binarios: se regeneran en CI con
+# scripts/make_icons.py a partir de web/desktop/build/icon.png.
+src-tauri/icons/
