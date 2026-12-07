@@ -154,3 +154,9 @@ BitChord is an independent, community-driven third-party audio player and client
 This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for details.
 
 </div>
+
+---
+
+## BitChord para Windows (Tauri) — en este fork
+
+Además de la app Android, este fork añade **BitChord para Windows 11** como app nativa ligera (Tauri v2 / Rust), en el directorio [`tauri/`](tauri/README.md): sesión guardada en el PC, icono en la bandeja del sistema y descargas a `Música/BitChord/downloads`. Instalación, limitaciones y desarrollo: ver [`tauri/README.md`](tauri/README.md).
