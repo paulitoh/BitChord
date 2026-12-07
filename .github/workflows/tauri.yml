@@ -1,0 +1,149 @@
+name: Compilar BitChord (Windows)
+
+# Compila BitChord para Windows 11 en una máquina Windows de GitHub,
+# prueba que arranca de verdad (smoke test) y publica el instalador
+# .exe en un Release, para descargar e instalar directo.
+#
+# NO se puede subir por la API de GitHub (los workflows no se pueden
+# escribir así): este archivo se crea/edita en la interfaz web de
+# GitHub, en .github/workflows/tauri.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tauri/**'
+      - 'web/app/**'
+      - 'web/extension/**'
+      - 'web/shared/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Bajar el código
+        uses: actions/checkout@v4
+
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Instalar pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@12.11.2 --activate
+
+      - name: Instalar dependencias web
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Construir web/app
+        # Listen Together no puede conectar en esta compilación: el
+        # servidor de fiestas es un placeholder (ver tauri/README.md).
+        # La compilación de web/app exige la variable (vite.config.ts),
+        # así que se pone el placeholder aquí.
+        working-directory: web/app
+        env:
+          VITE_PARTY_SERVER_URL: https://party.example.com
+        run: pnpm build
+
+      - name: Rust 1.92
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.92'
+
+      - name: Generar iconos
+        # Los iconos no se guardan en el repo (son binarios); se
+        # regeneran aquí desde web/desktop/build/icon.png.
+        working-directory: tauri
+        run: |
+          pip install pillow
+          python scripts/make_icons.py
+
+      - name: Instalar dependencias Tauri
+        working-directory: tauri
+        run: npm install
+
+      - name: Compilar (Tauri)
+        # beforeBuildCommand (tauri.conf.json) empaqueta el puente JS
+        # con esbuild antes de compilar Rust.
+        working-directory: tauri
+        run: npm run tauri build
+
+      - name: Prueba de arranque (smoke test)
+        # Instala el .exe en silencio, lo abre, y comprueba que el
+        # proceso sigue vivo a los 30 s, que muestra ventana y que
+        # la pantalla no sale en negro. La captura queda como
+        # artefacto privado (nunca en el Release).
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem tauri\src-tauri\target\release\bundle\nsis\*.exe | Select-Object -First 1
+          Write-Host "Instalador: $($setup.FullName)"
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          Start-Sleep -Seconds 5
+          Get-Process -Name 'BitChord' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          $exe = Get-ChildItem -Path $env:LOCALAPPDATA -Filter 'BitChord.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -eq $exe) { $exe = Get-Item 'tauri\src-tauri\target\release\bitchord.exe' }
+          Write-Host "Ejecutable: $($exe.FullName)"
+          $proc = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 30
+          $proc.Refresh()
+          if ($proc.HasExited) { Write-Error 'La app se cerró sola a los pocos segundos de arrancar'; exit 1 }
+          $ventana = $proc.MainWindowHandle -ne 0
+          Write-Host "Proceso vivo: sí (PID $($proc.Id)) — Ventana principal: $ventana"
+          if (-not $ventana) { Write-Error 'La app corre pero no muestra ventana'; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bmp.Save("$env:GITHUB_WORKSPACE\smoke-screenshot.png")
+          $g.Dispose(); $bmp.Dispose()
+          Write-Host "Captura guardada: smoke-screenshot.png ($($bounds.Width)x$($bounds.Height))"
+          python tauri\scripts\smoke_check.py smoke-screenshot.png
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          Write-Host 'Smoke test OK: la app arranca, muestra ventana y renderiza.'
+
+      - name: Guardar captura del smoke test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-captura
+          path: smoke-screenshot.png
+
+      - name: Guardar instalador como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: BitChord-instalador
+          path: tauri/src-tauri/target/release/bundle/nsis/*.exe
+
+      - name: Leer versión
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path tauri/src-tauri/Cargo.toml -Pattern '^version = "(.*)"').Matches.Groups[1].Value
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Versión: $version"
+
+      - name: Publicar instalador en un Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: BitChord v${{ steps.version.outputs.version }}
+          body: |
+            Instalador de BitChord para Windows 11 (Tauri v2 / Rust).
+
+            El cliente de YouTube Music como app nativa ligera: sesión guardada en este PC, icono en la bandeja del sistema, descargas a Música/BitChord/downloads.
+
+            Descarga el archivo con terminación `-setup.exe` y haz doble clic para instalar. Si Windows muestra el aviso de SmartScreen (la app no está firmada), pulsa "Más información" y luego "Ejecutar de todas formas".
+
+            Limitaciones conocidas (ver tauri/README.md): Listen Together no conecta en esta compilación, y los addons que piden verificación de cuenta devuelven "no autenticado".
+          files: |
+            tauri/src-tauri/target/release/bundle/nsis/*.exe
+          fail_on_unmatched_files: true
