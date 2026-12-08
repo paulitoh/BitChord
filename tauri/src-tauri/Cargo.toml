@@ -36,9 +36,11 @@ keyring = "=4.2.0"
 # `aead` 0.6.1 es la versión que pide aes-gcm 0.11.1 (verificado en
 # docs.rs y en Cargo.lock de otros proyectos: aes-gcm 0.11 usa aead
 # 0.6, no 0.5 — una 0.5.x no unificaría con la de aes-gcm). La
-# feature `os_rng` habilita KeyInit::generate_key() y
-# AeadCore::generate_nonce() (docs.rs, aead 0.6).
-aead = { version = "=0.6.1", features = ["os_rng"] }
+# feature `getrandom` habilita Generate::try_generate() /
+# Generate::generate() (aead 0.6 re-exporta el trait Generate de
+# crypto-common 0.2; en aead 0.5 la feature se llamaba `os_rng`
+# y en 0.6 NO existe).
+aead = { version = "=0.6.1", features = ["getrandom"] }
 # AES-256-GCM para cifrar las fuentes de addons en disco.
 # API verificada en docs.rs 0.11.1: Aes256Gcm::new,
 # Nonce::from_slice, encrypt/decrypt.
