@@ -104,8 +104,8 @@ async function init(): Promise<void> {
   installXhrOverride(invoke, log);
 
   // The bridge engine is imported only now, with `browser` in place.
-  const dispatchModule = await import('../../extension/lib/dispatch');
-  const discordModule = await import('../../extension/lib/discord');
+  const dispatchModule = await import('../../web/extension/lib/dispatch');
+  const discordModule = await import('../../web/extension/lib/discord');
   const { createCookieWatcher, createDispatcher } = dispatchModule;
 
   // Sign-in windows, backed by the Rust commands (auth_windows.rs).
