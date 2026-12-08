@@ -81,7 +81,9 @@ pub struct AuthWindowsState {
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 
 fn state(app: &AppHandle) -> &AuthWindowsState {
-    app.state::<AuthWindowsState>()
+    // app.state() returns State<'_, T>, not &T: State derefs to the
+    // managed value, so take a reference to it (deref coercion).
+    &app.state::<AuthWindowsState>()
 }
 
 /// The browser args the principal window was built with, read from the
@@ -150,7 +152,9 @@ pub async fn open_auth_window(app: AppHandle, url: String, provider: String) -> 
         .inner_size(520.0, 760.0)
         .center()
         .focused(true)
-        .additional_browser_args(args)
+        // additional_browser_args takes &str in Tauri 2.13
+        // (webview_window.rs: `additional_browser_args(&str)`).
+        .additional_browser_args(&args)
         .on_navigation(move |url| {
             let host = url.host_str().unwrap_or("").to_string();
             if host_is_in_app(&host) {
@@ -197,9 +201,13 @@ pub async fn open_auth_window(app: AppHandle, url: String, provider: String) -> 
 pub async fn list_auth_windows(app: AppHandle) -> Result<Vec<AuthWindowListItem>, String> {
     let mut items = Vec::new();
     for info in live_windows(&app) {
+        // WebviewWindow::url() returns Result<Url, Error> in Tauri
+        // 2.13: unwrap it first, then read the string; fall back to
+        // the stored URL when the window has no URL to give.
         let url = app
             .get_webview_window(&info.label)
-            .map(|w| w.url().to_string())
+            .and_then(|w| w.url().ok())
+            .map(|u| u.to_string())
             .unwrap_or(info.url);
         items.push(AuthWindowListItem { id: info.id, url });
     }
@@ -240,9 +248,12 @@ pub fn close_finished_auth_windows(app: &AppHandle, cookie_name: &str, host: &st
         if !landed {
             continue;
         }
+        // w.url() is Result<Url, Error>: unwrap it before asking
+        // for the host, or there is no host_str to call.
         let on_service = app
             .get_webview_window(&info.label)
-            .and_then(|w| w.url().host_str().map(|h| h.to_string()))
+            .and_then(|w| w.url().ok())
+            .and_then(|u| u.host_str().map(|h| h.to_string()))
             .map(|h| match cookie_name {
                 "SAPISID" => h == "music.youtube.com" || h == "www.youtube.com",
                 _ => h == "open.spotify.com",
@@ -272,8 +283,14 @@ pub async fn eval_in_window(app: AppHandle, label: String, source: String) -> Re
         source = source
     );
     let (tx, rx) = tokio::sync::oneshot::channel::<String>();
+    // eval_with_callback's handler is Fn (it may run more than
+    // once), so the one-shot sender cannot move into it: it lives
+    // behind Arc<Mutex<Option<..>>> and is taken on the first answer.
+    let tx = Arc::new(Mutex::new(Some(tx)));
     window.eval_with_callback(wrapped, move |result| {
-        let _ = tx.send(result.to_string());
+        if let Some(tx) = tx.lock().ok().and_then(|mut guard| guard.take()) {
+            let _ = tx.send(result.to_string());
+        }
     });
     let json = tokio::time::timeout(std::time::Duration::from_secs(10), rx)
         .await
