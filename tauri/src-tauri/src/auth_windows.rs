@@ -167,17 +167,23 @@ pub async fn open_auth_window(app: AppHandle, url: String, provider: String) -> 
             let _ = app_for_nav.opener().open_url(url.to_string(), None::<&str>);
             false
         })
-        .on_window_event(move |event| {
-            if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
-                let state = app_for_event.state::<AuthWindowsState>();
-                if let Ok(mut guard) = state.windows.lock() {
-                    guard.remove(&id);
-                }
-            }
-        })
         .build();
     match window {
-        Ok(_) => Ok(id),
+        Ok(window) => {
+            // WebviewWindowBuilder has NO on_window_event in Tauri 2.13
+            // (verified on docs.rs: the builder page has no such method);
+            // the handler is registered on the built window instead
+            // (WebviewWindow::on_window_event, one argument: the event).
+            window.on_window_event(move |event| {
+                if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+                    let state = app_for_event.state::<AuthWindowsState>();
+                    if let Ok(mut guard) = state.windows.lock() {
+                        guard.remove(&id);
+                    }
+                }
+            });
+            Ok(id)
+        }
         Err(e) => {
             if let Ok(mut guard) = state(&app).windows.lock() {
                 guard.remove(&id);
