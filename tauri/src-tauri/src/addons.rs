@@ -13,7 +13,7 @@
 //! fetch are all implemented; only the attestation flow is absent, and
 //! it cannot exist without a server to attest to.
 
-use aead::{Aead, AeadCore, Generate, Key, KeyInit};
+use aead::{Aead, AeadCore, Key, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -65,7 +65,13 @@ fn encryption_key() -> Result<Option<[u8; 32]>, String> {
             Ok(Some(key))
         }
         Err(keyring::Error::NoEntry) => {
-            let key = *Key::<Aes256Gcm>::generate();
+            // aead 0.6 (la versión de aes-gcm 0.11): la clave se genera
+            // con KeyInit::generate_key(), sin argumentos y con Result
+            // (docs.rs, aes-gcm 0.11). No existe `Key::generate()`.
+            let key_array = Aes256Gcm::generate_key()
+                .map_err(|e| format!("internal: cannot generate the addon key: {e}"))?;
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&key_array);
             match entry.set_password(&base64::engine::general_purpose::STANDARD.encode(key)) {
                 Ok(()) => Ok(Some(key)),
                 Err(_) => Ok(None),
@@ -79,7 +85,11 @@ fn seal(plaintext: &str) -> Result<String, String> {
     match encryption_key()? {
         Some(key) => {
             let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
-            let nonce = Nonce::generate();
+            // aead 0.6: el nonce se genera con
+            // AeadCore::generate_nonce(), sin argumentos y con Result
+            // (docs.rs, aead 0.6). No existe `Nonce::generate()`.
+            let nonce = Aes256Gcm::generate_nonce()
+                .map_err(|e| format!("internal: cannot generate the nonce: {e}"))?;
             let ciphertext = cipher
                 .encrypt(&nonce, plaintext.as_bytes())
                 .map_err(|e| format!("internal: cannot seal the addon sources: {e}"))?;
@@ -276,7 +286,7 @@ pub async fn addon_save_sources(app: AppHandle, sources: serde_json::Value) -> R
 /// transport failures answer 502. The whole response is buffered — the
 /// Tauri protocol responder has no streaming API — capped at 512 MB.
 pub async fn serve_addon_media(request: http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
-    let fail = |status: u16| {
+    let fail = |status: u16| -> http::Response<Vec<u8>> {
         http::Response::builder()
             .status(status)
             .body(Vec::new())
