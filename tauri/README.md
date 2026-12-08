@@ -160,6 +160,8 @@ directo: faltaría ese archivo.
 | reqwest | =0.13.5 |
 | keyring | =4.2.0 |
 | aes-gcm | =0.11.1 |
+| aead | =0.6.1 (la que pide aes-gcm 0.11; feature `os_rng`) |
+| tokio | =1.54.1 (features `rt`, `sync`, `time`) |
 | base64 | =0.23.1 |
 | http | =1.6.0 |
 | tauri-plugin-opener | =2.7.3 |
@@ -173,3 +175,16 @@ directo: faltaría ese archivo.
   literales), inicio de sesión en ventanitas con perfil compartido,
   bandeja del sistema, descargas, addons sin verificación, protocolo
   `bitchord-media://`. Sin probar aún en un PC real.
+- **1.10.1 (2026-12-07, corrección tras el fallo del build #3):** el
+  build #3 falló con 34 errores de Rust. Causas raíz, todas
+  verificadas en docs.rs: (1) faltaban las dependencias `aead`
+  (=0.6.1, la versión que pide aes-gcm 0.11 — no 0.5.x — con la
+  feature `os_rng`) y `tokio` (=1.54.1, features `rt`, `sync`,
+  `time`); (2) la generación de clave/nonce usaba APIs que no
+  existen en aead 0.6 (`Key::generate()`, `Nonce::generate()`) y
+  ahora usa `Aes256Gcm::generate_key()` /
+  `Aes256Gcm::generate_nonce()`; (3) `WebviewWindowBuilder` no
+  tiene `on_window_event` en Tauri 2.13 — el handler ahora se
+  registra en la ventana construida (`WebviewWindow::on_window_event`);
+  (4) en tauri-plugin-opener 2.7.3 `open_path` lleva dos argumentos
+  `(path, with)` y `reveal_item_in_dir` solo uno.
