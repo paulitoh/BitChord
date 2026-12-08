@@ -13,7 +13,7 @@
 //! fetch are all implemented; only the attestation flow is absent, and
 //! it cannot exist without a server to attest to.
 
-use aead::{Aead, AeadCore, Key, KeyInit};
+use aead::{Aead, Generate, Key, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -65,10 +65,13 @@ fn encryption_key() -> Result<Option<[u8; 32]>, String> {
             Ok(Some(key))
         }
         Err(keyring::Error::NoEntry) => {
-            // aead 0.6 (la versión de aes-gcm 0.11): la clave se genera
-            // con KeyInit::generate_key(), sin argumentos y con Result
-            // (docs.rs, aes-gcm 0.11). No existe `Key::generate()`.
-            let key_array = Aes256Gcm::generate_key()
+            // aead 0.6: la clave aleatoria se genera con
+            // Generate::try_generate() (trait Generate de
+            // crypto-common 0.2, re-exportado por aead; exige la
+            // feature `getrandom`). KeyInit::generate_key() en 0.6
+            // exige un RNG como argumento, y Aes256Gcm no tiene
+            // ningún generate_key() sin argumentos.
+            let key_array = Key::<Aes256Gcm>::try_generate()
                 .map_err(|e| format!("internal: cannot generate the addon key: {e}"))?;
             let mut key = [0u8; 32];
             key.copy_from_slice(&key_array);
@@ -85,10 +88,11 @@ fn seal(plaintext: &str) -> Result<String, String> {
     match encryption_key()? {
         Some(key) => {
             let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
-            // aead 0.6: el nonce se genera con
-            // AeadCore::generate_nonce(), sin argumentos y con Result
-            // (docs.rs, aead 0.6). No existe `Nonce::generate()`.
-            let nonce = Aes256Gcm::generate_nonce()
+            // aead 0.6: el nonce aleatorio se genera con
+            // Generate::try_generate() (mismo trait que la clave;
+            // AeadCore en 0.6 no tiene generate_nonce y
+            // Aes256Gcm no tiene ningún generate_nonce()).
+            let nonce = Nonce::<Aes256Gcm>::try_generate()
                 .map_err(|e| format!("internal: cannot generate the nonce: {e}"))?;
             let ciphertext = cipher
                 .encrypt(&nonce, plaintext.as_bytes())
