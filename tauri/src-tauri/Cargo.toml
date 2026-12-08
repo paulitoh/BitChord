@@ -33,13 +33,25 @@ reqwest = { version = "=0.13.5", default-features = true }
 # Windows (Credential Manager). API v1: Entry::new, set_password,
 # get_password (verificado en docs.rs, keyring 4.2.0).
 keyring = "=4.2.0"
+# `aead` 0.6.1 es la versión que pide aes-gcm 0.11.1 (verificado en
+# docs.rs y en Cargo.lock de otros proyectos: aes-gcm 0.11 usa aead
+# 0.6, no 0.5 — una 0.5.x no unificaría con la de aes-gcm). La
+# feature `os_rng` habilita KeyInit::generate_key() y
+# AeadCore::generate_nonce() (docs.rs, aead 0.6).
+aead = { version = "=0.6.1", features = ["os_rng"] }
 # AES-256-GCM para cifrar las fuentes de addons en disco.
 # API verificada en docs.rs 0.11.1: Aes256Gcm::new,
-# Nonce::generate, encrypt/decrypt.
+# Nonce::from_slice, encrypt/decrypt.
 aes-gcm = "=0.11.1"
 base64 = "=0.23.1"
 tauri-plugin-opener = "=2.7.3"
 tauri-plugin-single-instance = "=2.5.5"
+# Runtime asíncrono (última estable 1.54.1, 2026-10-21; MSRV 1.85,
+# el proyecto usa Rust 1.92). Features justas para lo que usa el
+# código: `sync` (oneshot en eval_in_window), `time` (sleep del
+# poller de cookies y timeout de eval_in_window) y `rt`
+# (spawn_blocking en la lectura de cookies).
+tokio = { version = "=1.54.1", features = ["rt", "sync", "time"] }
 
 [profile.release]
 lto = true
