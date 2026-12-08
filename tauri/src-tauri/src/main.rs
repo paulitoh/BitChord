@@ -67,7 +67,7 @@ fn main() {
                 .ok_or("tauri.conf.json declares no window labelled \"principal\"")?;
             let app_handle = app.handle().clone();
             let app_for_new_window = app.handle().clone();
-            WebviewWindowBuilder::from_config(app.handle(), &window_config)
+            let window = WebviewWindowBuilder::from_config(app.handle(), &window_config)
                 .map_err(|e| format!("cannot build the main window from its config: {e}"))?
                 .initialization_script(INIT_SCRIPT)
                 .on_new_window(move |url, _features| {
@@ -82,41 +82,45 @@ fn main() {
                     });
                     tauri::webview::NewWindowResponse::Deny
                 })
-                .on_window_event(move |event| match event {
-                    WindowEvent::CloseRequested { api, .. } => {
-                        let close_to_tray = desktop::read_settings(&app_handle).close_to_tray;
-                        if close_to_tray {
-                            api.prevent_close();
-                            tray::hide_or_quit(&app_handle);
-                        } else {
-                            app_handle.exit(0);
-                        }
-                    }
-                    WindowEvent::Resized(_) => {
-                        if let Some(window) = app_handle.get_webview_window("principal") {
-                            let state = (
-                                window.is_maximized().unwrap_or(false),
-                                window.is_fullscreen().unwrap_or(false),
-                            );
-                            let changed = {
-                                let tracker = app_handle.state::<LastWindowState>();
-                                let mut last = tracker.0.lock().unwrap_or_else(|e| e.into_inner());
-                                let changed = *last != state;
-                                *last = state;
-                                changed
-                            };
-                            if changed {
-                                let _ = app_handle.emit(
-                                    "bitchord-window-state",
-                                    serde_json::json!({ "maximized": state.0, "fullscreen": state.1 }),
-                                );
-                            }
-                        }
-                    }
-                    _ => {}
-                })
                 .build()
                 .map_err(|e| format!("cannot build the main window: {e}"))?;
+            // WebviewWindowBuilder has NO on_window_event in Tauri 2.13
+            // (verified on docs.rs: the builder page has no such method);
+            // the handler is registered on the built window instead
+            // (WebviewWindow::on_window_event, one argument: the event).
+            window.on_window_event(move |event| match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    let close_to_tray = desktop::read_settings(&app_handle).close_to_tray;
+                    if close_to_tray {
+                        api.prevent_close();
+                        tray::hide_or_quit(&app_handle);
+                    } else {
+                        app_handle.exit(0);
+                    }
+                }
+                WindowEvent::Resized(_) => {
+                    if let Some(window) = app_handle.get_webview_window("principal") {
+                        let state = (
+                            window.is_maximized().unwrap_or(false),
+                            window.is_fullscreen().unwrap_or(false),
+                        );
+                        let changed = {
+                            let tracker = app_handle.state::<LastWindowState>();
+                            let mut last = tracker.0.lock().unwrap_or_else(|e| e.into_inner());
+                            let changed = *last != state;
+                            *last = state;
+                            changed
+                        };
+                        if changed {
+                            let _ = app_handle.emit(
+                                "bitchord-window-state",
+                                serde_json::json!({ "maximized": state.0, "fullscreen": state.1 }),
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            });
 
             tray::build_tray(app.handle())?;
 
