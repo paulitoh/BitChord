@@ -99,20 +99,22 @@ pub async fn reveal_download(app: AppHandle, path: Option<String>) -> Result<boo
                 .map(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
                 .unwrap_or(false);
             if inside && audio && candidate.exists() {
+                // opener 2.7.3: reveal_item_in_dir lleva UN argumento
+                // (docs.rs); open_path lleva dos (path, with).
                 app.opener()
-                    .reveal_item_in_dir(candidate, None::<&str>)
+                    .reveal_item_in_dir(candidate)
                     .map_err(|e| format!("internal: cannot reveal {}: {e}", candidate.display()))?;
                 Ok(true)
             } else {
                 app.opener()
-                    .open_path(dir.clone())
+                    .open_path(dir.clone(), None::<&str>)
                     .map_err(|e| format!("internal: cannot open {}: {e}", dir.display()))?;
                 Ok(true)
             }
         }
         None => {
             app.opener()
-                .open_path(dir.clone())
+                .open_path(dir.clone(), None::<&str>)
                 .map_err(|e| format!("internal: cannot open {}: {e}", dir.display()))?;
             Ok(true)
         }
