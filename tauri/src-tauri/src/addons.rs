@@ -13,8 +13,13 @@
 //! fetch are all implemented; only the attestation flow is absent, and
 //! it cannot exist without a server to attest to.
 
-use aead::{Aead, Generate, Key, KeyInit};
-use aes_gcm::{Aes256Gcm, Nonce};
+// `Nonce` MUST come from `aead`, not from `aes_gcm`: aead's
+// `Nonce<A>` takes the cipher (`Nonce::<Aes256Gcm>` = 12 random
+// bytes), while aes-gcm's own `Nonce<NonceSize>` takes the SIZE as
+// its parameter — `Nonce::<Aes256Gcm>` from aes_gcm is a type error
+// (that was build #5's E0277/E0599 at seal()).
+use aead::{Aead, Generate, Key, KeyInit, Nonce};
+use aes_gcm::Aes256Gcm;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -87,7 +92,11 @@ fn encryption_key() -> Result<Option<[u8; 32]>, String> {
 fn seal(plaintext: &str) -> Result<String, String> {
     match encryption_key()? {
         Some(key) => {
-            let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
+            // `Key::from_slice` is deprecated in hybrid-array
+            // (use `TryFrom` instead); `KeyInit::new_from_slice`
+            // is the current constructor and is not deprecated.
+            let cipher = Aes256Gcm::new_from_slice(&key)
+                .map_err(|_| "internal: the addon key is not 32 bytes".to_string())?;
             // aead 0.6: el nonce aleatorio se genera con
             // Generate::try_generate() (mismo trait que la clave;
             // AeadCore en 0.6 no tiene generate_nonce y
@@ -119,10 +128,18 @@ fn unseal(stored: &str) -> Result<String, String> {
     let key = encryption_key()?.ok_or_else(|| {
         "internal: the addon sources are sealed but the keychain has no key for them".to_string()
     })?;
-    let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key));
-    let nonce = Nonce::from_slice(nonce_bytes);
+    // `Key::from_slice` / `Nonce::from_slice` are deprecated in
+    // hybrid-array ("use TryFrom instead"); `new_from_slice` is the
+    // current cipher constructor and `TryFrom<&[u8]>` the current way
+    // to build the nonce from its 12 bytes.
+    let cipher = Aes256Gcm::new_from_slice(&key)
+        .map_err(|_| "internal: the addon key is not 32 bytes".to_string())?;
+    let nonce = Nonce::<Aes256Gcm>::try_from(nonce_bytes)
+        .map_err(|_| "internal: the sealed addon sources have an invalid nonce".to_string())?;
     let plaintext = cipher
-        .decrypt(nonce, ciphertext)
+        // try_from gives an owned nonce now (from_slice used to
+        // return a reference); decrypt takes &Nonce.
+        .decrypt(&nonce, ciphertext)
         .map_err(|_| "internal: cannot unseal the addon sources (wrong key or corrupt data)".to_string())?;
     String::from_utf8(plaintext).map_err(|e| format!("internal: the unsealed addon sources are not UTF-8: {e}"))
 }
@@ -325,8 +342,10 @@ pub async fn serve_addon_media(request: http::Request<Vec<u8>>) -> http::Respons
     let mut upstream = http_client()
         .request(request.method().clone(), url)
         .header(reqwest::header::USER_AGENT, ADDON_UA);
+    // HeaderName is not Copy: borrow it for .get() and move it once
+    // into .header() — the borrow ends before the move.
     for name in [http::header::RANGE, http::header::IF_RANGE, http::header::ACCEPT] {
-        if let Some(value) = request.headers().get(name) {
+        if let Some(value) = request.headers().get(&name) {
             upstream = upstream.header(name, value.to_str().unwrap_or(""));
         }
     }
