@@ -160,7 +160,7 @@ directo: faltaría ese archivo.
 | reqwest | =0.13.5 |
 | keyring | =4.2.0 |
 | aes-gcm | =0.11.1 |
-| aead | =0.6.1 (la que pide aes-gcm 0.11; feature `os_rng`) |
+| aead | =0.6.1 (la que pide aes-gcm 0.11; feature `getrandom`) |
 | tokio | =1.54.1 (features `rt`, `sync`, `time`) |
 | base64 | =0.23.1 |
 | http | =1.6.0 |
@@ -188,3 +188,29 @@ directo: faltaría ese archivo.
   registra en la ventana construida (`WebviewWindow::on_window_event`);
   (4) en tauri-plugin-opener 2.7.3 `open_path` lleva dos argumentos
   `(path, with)` y `reveal_item_in_dir` solo uno.
+- **1.10.1 (2026-12-08, corrección tras el fallo del build #5):** el
+  build #5 (run #11, commit 20788654) falló con 19 errores de Rust.
+  Causas raíz, todas verificadas en la fuente oficial de Tauri 2.13.0
+  y en docs.rs: (1) `Nonce` se importaba de `aes_gcm`, cuyo
+  `Nonce<NonceSize>` toma el TAMAÑO como parámetro — `Nonce::<Aes256Gcm>`
+  no existe ahí; ahora viene de `aead`, cuyo `Nonce<A>` toma el cifrado
+  (`Nonce::<Aes256Gcm>::try_generate()`); (2) `Key::from_slice` y
+  `Nonce::from_slice` están deprecados en hybrid-array ("use TryFrom
+  instead"): el cifrado ahora se crea con `Aes256Gcm::new_from_slice`
+  y el nonce con `Nonce::try_from`; (3) `app.state::<T>()` devuelve
+  `State<'_, T>`, no `&T` — ahora se toma `&app.state::<T>()`
+  (deref); (4) `additional_browser_args` toma `&str`, no `String`;
+  (5) `WebviewWindow::url()` devuelve `Result<Url, Error>` — hay que
+  desempaquetarlo antes de `to_string()` o `host_str()`; (6) el
+  callback de `eval_with_callback` es `Fn` (puede correr varias
+  veces), así que el `oneshot::Sender` ya no se mueve dentro de él:
+  vive en `Arc<Mutex<Option<..>>>` y se toma en la primera respuesta;
+  (7) `HeaderName` no es `Copy`: se pide prestado en `.get()` y se
+  mueve una sola vez en `.header()`; (8) `open_path` de opener 2.7.3
+  quiere `String`/`&str`, no `PathBuf`; (9) la bandeja se construye
+  con `MenuItem::with_id` + `Menu::with_items` +
+  `TrayIconBuilder::with_id` (en 2.13 no existe `.id()` como setter
+  — es un getter sin argumentos — ni `MenuItemBuilder::build` como
+  valor directo); los closures de los eventos llevan sus tipos
+  anotados (`&AppHandle` + `MenuEvent`, `&TrayIcon` +
+  `TrayIconEvent`).
