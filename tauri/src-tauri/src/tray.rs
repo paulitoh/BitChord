@@ -7,9 +7,9 @@
 //! no balloon API, so that Electron behaviour cannot be replicated
 //! (see tauri/README.md).
 
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::menu::{Menu, MenuEvent, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
 
 const TRAY_ID: &str = "bitchord-tray";
 
@@ -28,25 +28,29 @@ pub fn build_tray(app: &AppHandle) -> Result<(), String> {
         .default_window_icon()
         .cloned()
         .ok_or_else(|| "internal: the app has no default window icon for the tray".to_string())?;
-    let menu = MenuBuilder::new(app)
-        .items(&[
-            &MenuItemBuilder::with_id("mostrar", "Mostrar BitChord").build(app),
-            &MenuItemBuilder::with_id("salir", "Salir de BitChord").build(app),
-        ])
-        .build()
+    // MenuItem::with_id / Menu::with_items and
+    // TrayIconBuilder::with_id are the constructors that exist in
+    // Tauri 2.13 (MenuItemBuilder::build returns a Result, and
+    // TrayIconBuilder has no .id() setter — .id() is a getter that
+    // takes no arguments; the id goes in with_id). Same pattern as
+    // WhatsApp PC, which builds with this exact version.
+    let mostrar = MenuItem::with_id(app, "mostrar", "Mostrar BitChord", true, None::<&str>)
         .map_err(|e| format!("internal: cannot build the tray menu: {e}"))?;
-    TrayIconBuilder::new()
-        .id(TRAY_ID)
+    let salir = MenuItem::with_id(app, "salir", "Salir de BitChord", true, None::<&str>)
+        .map_err(|e| format!("internal: cannot build the tray menu: {e}"))?;
+    let menu = Menu::with_items(app, &[&mostrar, &salir])
+        .map_err(|e| format!("internal: cannot build the tray menu: {e}"))?;
+    TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
         .menu(&menu)
         .tooltip("BitChord")
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(|app: &AppHandle, event: MenuEvent| match event.id().as_ref() {
             "mostrar" => show_principal(app),
             "salir" => app.exit(0),
             _ => {}
         })
-        .on_tray_icon_event(|tray, event| {
+        .on_tray_icon_event(|tray: &TrayIcon, event: TrayIconEvent| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
