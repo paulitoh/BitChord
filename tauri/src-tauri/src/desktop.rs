@@ -44,7 +44,9 @@ impl Stores {
 }
 
 fn stores(app: &AppHandle) -> &Stores {
-    app.state::<Stores>()
+    // app.state() returns State<'_, T>, not &T: State derefs to the
+    // managed value, so take a reference to it (deref coercion).
+    &app.state::<Stores>()
 }
 
 /* ------------------------------------------------------------------ */
@@ -280,8 +282,9 @@ pub async fn open_external(app: AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| format!("internal: invalid URL {url}: {e}"))?;
     match parsed.scheme() {
         "http" | "https" | "mailto" => app
+            // Clone: url is used again in the error message below.
             .opener()
-            .open_url(url, None::<&str>)
+            .open_url(url.clone(), None::<&str>)
             .map_err(|e| format!("internal: cannot open {url}: {e}")),
         other => Err(format!("internal: refusing to open a {other} URL in the browser")),
     }
