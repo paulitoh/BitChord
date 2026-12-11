@@ -106,15 +106,18 @@ pub async fn reveal_download(app: AppHandle, path: Option<String>) -> Result<boo
                     .map_err(|e| format!("internal: cannot reveal {}: {e}", candidate.display()))?;
                 Ok(true)
             } else {
+                // open_path takes a String/&str in opener 2.7.3, not
+                // a PathBuf (String: From<PathBuf> is not satisfied).
                 app.opener()
-                    .open_path(dir.clone(), None::<&str>)
+                    .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
                     .map_err(|e| format!("internal: cannot open {}: {e}", dir.display()))?;
                 Ok(true)
             }
         }
         None => {
+            // open_path takes a String/&str in opener 2.7.3, not a PathBuf.
             app.opener()
-                .open_path(dir.clone(), None::<&str>)
+                .open_path(dir.to_string_lossy().into_owned(), None::<&str>)
                 .map_err(|e| format!("internal: cannot open {}: {e}", dir.display()))?;
             Ok(true)
         }
